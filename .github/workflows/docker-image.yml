@@ -44,21 +44,5 @@ jobs:
           # make file runnable, might not be necessary
           chmod +x "${GITHUB_WORKSPACE}/scripts/get_updates.sh"
 
-          set +e
-
-          echo '--- IPv4 forced ---'
-          curl -4 -sS -o /dev/null \
-            --max-time 15 \
-            -w 'http=%{http_code} remote=%{remote_ip} exit=%{exitcode}\n' \
-            https://client-update.steamstatic.com/
-
-          curl -4 -sS -o /dev/null \
-            --max-time 15 \
-            -w 'http=%{http_code} remote=%{remote_ip} exit=%{exitcode}\n' \
-            https://api.steampowered.com/
-
-          echo '--- verbose, no truncation ---'
-          curl -4 -Iv --max-time 15 https://client-update.steamstatic.com/
-
           # run script
           "${GITHUB_WORKSPACE}/scripts/get_updates.sh"

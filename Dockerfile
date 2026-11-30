@@ -63,7 +63,16 @@ RUN set -x \
          +app_update "${STEAMAPPID}" ${BETA_ARGS} validate \
          +quit \
        && break; \
-       if [ "${attempt}" = "3" ]; then exit 1; fi; \
+       if [ "${attempt}" = "3" ]; then \
+         echo "steamcmd failed after 3 attempts; dumping SteamCMD logs before failing the build"; \
+         echo "===== SteamCMD log directory ====="; \
+         find "${HOME}/Steam" -maxdepth 3 -type f -path '*/logs/*' -print 2>/dev/null || true; \
+         echo "===== SteamCMD logs ====="; \
+         tail -n 200 "${HOME}/Steam/logs/"* 2>/dev/null || true; \
+         echo "===== SteamCMD stderr ====="; \
+         tail -n 200 "${HOME}/Steam/logs/stderr.txt" 2>/dev/null || true; \
+         exit 1; \
+       fi; \
        echo "steamcmd failed (attempt ${attempt}), retrying in 10s..."; \
        sleep 10; \
      done
