@@ -19,8 +19,10 @@ ENV STEAMAPPBRANCH=$STEAMAPPBRANCH
 # Install required packages
 RUN apt-get update \
   && apt-get install -y --no-install-recommends --no-install-suggests \
+  ca-certificates \
   dos2unix \
   netcat-traditional \
+  && update-ca-certificates \
   && apt-get clean \
   && rm -rf /var/lib/apt/lists/*
 
@@ -34,6 +36,17 @@ RUN for extra_locale in ${EXTRA_LOCALES}; do \
     done \
   # Generate locale
   && locale-gen
+
+# Make sure SteamCMD itself is up to date before touching the app. The base
+# image ships a steamcmd copy that can be stale, and steamcmd self-updates on
+# launch; doing it in its own step, retrying, makes the later app download
+# reliable. The real check is the app download below, so a self-update failure
+# here does not abort the build on its own.
+RUN for attempt in 1 2 3; do \
+       bash "${STEAMCMDDIR}/steamcmd.sh" +quit && break; \
+       echo "steamcmd self-update failed (attempt ${attempt}), retrying in 10s..."; \
+       sleep 10; \
+     done || true
 
 # Download the Project Zomboid dedicated server app using the steamcmd app.
 # SteamCMD sometimes fails on the first attempt with "Missing configuration"
