@@ -20,7 +20,7 @@ jobs:
 
   build:
 
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
 
     steps:
       - name: Checkout the latest version
@@ -44,7 +44,7 @@ jobs:
           # make file runnable, might not be necessary
           chmod +x "${GITHUB_WORKSPACE}/scripts/get_updates.sh"
 
-          getent hosts client-update.steamstatic.com steamcdn-a.akamaihd.net api.steampowered.com steamcontent.com
+          getent hosts client-update.steamstatic.com steamcdn-a.akamaihd.net api.steampowered.com
           curl -Iv --max-time 15 https://client-update.steamstatic.com/ 2>&1 | head -20
           curl -Iv --max-time 15 https://api.steampowered.com/ 2>&1 | head -20
 
