@@ -237,7 +237,7 @@ if [ ${BUILD_UNSTABLE_VERSIONS} == true ]; then
       echo "Version ${LATEST_UNSTABLE_VERSION} is already published, publishing it as ${UNSTABLE_TAG} to leave the existing tag untouched"
     fi
 
-    docker build --compress --no-cache --network=host --build-arg STEAMAPPBRANCH=unstable -t ${DOCKER_IMAGE}:latest-unstable -t ${DOCKER_IMAGE}:${UNSTABLE_TAG} . || exit 1
+    docker build --compress --no-cache --network=host --build-arg STEAMAPPBRANCH=pre-release -t ${DOCKER_IMAGE}:latest-unstable -t ${DOCKER_IMAGE}:${UNSTABLE_TAG} . || exit 1
     docker push ${DOCKER_IMAGE}:${UNSTABLE_TAG} || exit 1
     docker push ${DOCKER_IMAGE}:latest-unstable || exit 1
   elif [ $NEW_VERSION == 0 ]; then
