@@ -1,0 +1,148 @@
+name: Bug report
+description: Report a problem with the Project Zomboid dedicated server image.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a bug. Please search the
+        [existing issues](https://github.com/Danixu/project-zomboid-server-docker/issues)
+        first to avoid duplicates.
+
+        > **Security warning:** this is a public issue tracker. Remove passwords,
+        > RCON passwords, API tokens, private IP addresses, SteamIDs and any other
+        > sensitive information from logs, screenshots and your `.env` before submitting.
+
+  - type: textarea
+    id: description
+    attributes:
+      label: Description
+      description: A clear and concise description of the bug.
+      placeholder: What happened?
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps-to-reproduce
+    attributes:
+      label: Steps to reproduce
+      description: How can we reproduce the problem?
+      placeholder: |
+        1. Start the container with '...'
+        2. Connect to the server / open the manager
+        3. See the error
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected-behavior
+    attributes:
+      label: Expected behavior
+      description: What did you expect to happen?
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual-behavior
+    attributes:
+      label: Actual behavior
+      description: What actually happened instead? Include any error messages you saw.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: image-variant
+    attributes:
+      label: Which image are you running?
+      options:
+        - Base server image (project-zomboid-dedicated-server)
+        - Manager image (tag ending in -manager)
+        - Both / not sure
+    validations:
+      required: true
+
+  - type: input
+    id: image-tag
+    attributes:
+      label: Image tag
+      description: The exact tag you are using, as shown by `docker images`.
+      placeholder: e.g. 42.22.2-release, 42.22.2-release-manager, latest-unstable
+    validations:
+      required: true
+
+  - type: dropdown
+    id: deployment
+    attributes:
+      label: How are you running the image?
+      options:
+        - Docker Compose
+        - Docker (standalone)
+        - Kubernetes
+        - Other (explain in additional context)
+    validations:
+      required: true
+
+  - type: input
+    id: host-os
+    attributes:
+      label: Host operating system
+      placeholder: e.g. Ubuntu 24.04, Windows 11 with WSL2, Synology DSM 7.2
+    validations:
+      required: true
+
+  - type: input
+    id: docker-version
+    attributes:
+      label: Docker version
+      description: Output of `docker --version`.
+      placeholder: e.g. Docker version 27.5.1, build 9f9e405
+    validations:
+      required: true
+
+  - type: input
+    id: compose-version
+    attributes:
+      label: Docker Compose version
+      description: Output of `docker compose version`. Leave empty if you do not use Compose.
+      placeholder: e.g. Docker Compose version v2.32.1
+
+  - type: textarea
+    id: env
+    attributes:
+      label: Relevant environment variables
+      description: |
+        Paste the relevant part of your `.env` or compose file, **without secrets**.
+        Remove `ADMINPASSWORD`, `RCONPASSWORD`, `PASSWORD` and any tokens first.
+      render: shell
+    validations:
+      required: false
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs
+      description: |
+        Paste container, entrypoint or Project Zomboid server logs.
+        They will be automatically formatted as code, so no backticks are needed.
+      render: shell
+    validations:
+      required: false
+
+  - type: textarea
+    id: additional-context
+    attributes:
+      label: Additional context
+      description: Add any other context, screenshots or recordings that help explain the problem.
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: Checklist
+      options:
+        - label: I have searched the existing issues and this bug has not been reported yet.
+          required: true
+        - label: I am using the latest available image tag (or I have explained above why not).
+          required: true

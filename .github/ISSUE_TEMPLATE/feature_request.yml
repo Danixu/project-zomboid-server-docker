@@ -1,0 +1,72 @@
+name: Feature request
+description: Suggest an idea or improvement for the Project Zomboid server image.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping improve this image. Please search the
+        [existing issues](https://github.com/Danixu/project-zomboid-server-docker/issues)
+        first to check whether your idea has already been suggested.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Is your feature request related to a problem?
+      description: A clear description of the problem or limitation you are facing.
+      placeholder: I'm always frustrated when...
+    validations:
+      required: false
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: Describe the solution you would like
+      description: What would you like the image to do? Be as specific as possible.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you have considered
+      description: Other solutions, workarounds or features you have tried.
+    validations:
+      required: false
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: Which part of the project does this relate to?
+      options:
+        - Image build and tags
+        - Server startup (entrypoint)
+        - Server configuration and environment variables
+        - Mods and Workshop downloads
+        - Backups and updates
+        - Manager image integration
+        - CI and publishing workflow
+        - Documentation
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: additional-context
+    attributes:
+      label: Additional context
+      description: Add any examples, commands, links or mockups that help explain the request.
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: Checklist
+      options:
+        - label: I have searched the existing issues and this feature has not been requested yet.
+          required: true
+        - label: I am willing to help implement this feature.
+          required: false
