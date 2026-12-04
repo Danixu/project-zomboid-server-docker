@@ -1,6 +1,6 @@
 #!/bin/bash
 
-cd ${STEAMAPPDIR}
+cd "${STEAMAPPDIR}" || exit 1
 
 #####################################
 #                                   #
@@ -25,7 +25,23 @@ if [ "${FORCEUPDATE}" == "1" ] || [ "${FORCEUPDATE,,}" == "true" ]; then
   else
     STEAMAPPBRANCH_ARGS=(-beta "${STEAMAPPBRANCH}")
   fi
-  bash "${STEAMCMDDIR}/steamcmd.sh" +force_install_dir "${STEAMAPPDIR}" +login anonymous +app_update "${STEAMAPPID}" "${STEAMAPPBRANCH_ARGS[@]}" validate +quit
+  UPDATED=false
+  for attempt in 1 2 3; do
+    if bash "${STEAMCMDDIR}/steamcmd.sh" +force_install_dir "${STEAMAPPDIR}" +login anonymous +app_update "${STEAMAPPID}" "${STEAMAPPBRANCH_ARGS[@]}" validate +quit; then
+      UPDATED=true
+      break
+    fi
+    if [ "${attempt}" != "3" ]; then
+      echo "*** WARNING: server update failed (attempt ${attempt}/3), retrying in 10s... ***"
+      sleep 10
+    fi
+  done
+  if [ "${UPDATED}" != "true" ]; then
+    # The update was explicitly requested: starting the old version silently would hide
+    # a network or SteamCMD problem instead of letting the operator see it.
+    echo "*** ERROR: FORCEUPDATE was set but the server update failed after 3 attempts, aborting ***"
+    exit 1
+  fi
 fi
 
 
@@ -122,7 +138,7 @@ if [ -n "${SERVERPRESET}" ]; then
     echo "*** INFO: New server will be created using the preset ${SERVERPRESET} ***"
     echo "*** Copying preset file from \"${STEAMAPPDIR}/media/lua/shared/Sandbox/${SERVERPRESET}.lua\" to \"${HOMEDIR}/Zomboid/Server/${SERVERNAME}_SandboxVars.lua\" ***"
     mkdir -p "${HOMEDIR}/Zomboid/Server/"
-    cp -nf "${STEAMAPPDIR}/media/lua/shared/Sandbox/${SERVERPRESET}.lua" "${HOMEDIR}/Zomboid/Server/${SERVERNAME}_SandboxVars.lua"
+    cp -f "${STEAMAPPDIR}/media/lua/shared/Sandbox/${SERVERPRESET}.lua" "${HOMEDIR}/Zomboid/Server/${SERVERNAME}_SandboxVars.lua"
     sed -i "1s/return.*/SandboxVars = \{/" "${HOMEDIR}/Zomboid/Server/${SERVERNAME}_SandboxVars.lua"
     # Remove carriage return
     dos2unix "${HOMEDIR}/Zomboid/Server/${SERVERNAME}_SandboxVars.lua"
@@ -133,7 +149,7 @@ fi
 
 # Option to handle multiple network cards. Example: 127.0.0.1
 if [ -n "${IP}" ]; then
-  ARGS+=("${IP}" "-ip" "${IP}")
+  ARGS+=("-ip" "${IP}")
 fi
 
 # Set the DefaultPort for the server. Example: 16261
@@ -174,13 +190,19 @@ if [ ! -f "${SERVERINI}" ]; then
   touch "${SERVERINI}"
 fi
 
+# Escape the characters that are special in a sed replacement. Map names and mod-provided
+# values reach sed, so `&` (whole match), `\` and the `|` delimiter have to be quoted.
+escape_sed_replacement() {
+  printf '%s' "$1" | sed 's/[&|\\]/\\&/g'
+}
+
 # Set an option in the server INI file: replace it when present, append it when missing.
 set_ini_option() {
   local key="$1"
   local value="$2"
 
   if grep -q "^${key}=" "${SERVERINI}"; then
-    value=$(printf '%s' "$value" | sed 's/[&|\\]/\\&/g')
+    value=$(escape_sed_replacement "$value")
     sed -i "s|^${key}=.*|${key}=${value}|" "${SERVERINI}"
   else
     printf '%s=%s\n' "$key" "$value" >> "${SERVERINI}"
@@ -236,6 +258,8 @@ fi
 # Fixes EOL in script file for good measure
 sed -i 's/\r$//' /server/scripts/search_folder.sh
 # Check 'search_folder.sh' script for details
+# Workshop content lives under the game's app id (108600), not under STEAMAPPID, which is
+# the dedicated server app (380870).
 WORKSHOP_CONTENT_DIR="${STEAMAPPDIR}/steamapps/workshop/content/108600"
 MAPS_FILE="${HOMEDIR}/maps.txt"
 SPAWNREGIONS_FILE="${HOMEDIR}/Zomboid/Server/${SERVERNAME}_spawnregions.lua"
@@ -303,9 +327,14 @@ if [ -d "${WORKSHOP_CONTENT_DIR}" ]; then
     if [ -f "${SPAWNREGIONS_FILE}" ]; then
       IFS=";" read -ra strings <<< "$map_list"
       for string in "${strings[@]}"; do
-          if ! grep -q "$string" "${SPAWNREGIONS_FILE}"; then
+          [ -z "${string}" ] && continue
+          # Match the file field literally instead of the bare map name: a loose match can
+          # mistake "Map" for "Map2", and a regex match breaks on names with dots or
+          # brackets.
+          if ! grep -Fq "media/maps/${string}/spawnpoints.lua" "${SPAWNREGIONS_FILE}"; then
             if [ -e "${STEAMAPPDIR}/media/maps/$string/spawnpoints.lua" ]; then
               result="{ name = \"$string\", file = \"media/maps/$string/spawnpoints.lua\" },"
+              result=$(escape_sed_replacement "$result")
               sed -i "/function SpawnRegions()/,/return {/ {    /return {/ a\
               \\\t\t$result
               }" "${SPAWNREGIONS_FILE}"
@@ -321,7 +350,7 @@ fi
 # The server picks its language from LANG, but a locale that was never generated in the
 # image is silently ignored by glibc, so the language change looks like it did nothing.
 # Warn about it instead, pointing at the build argument that generates extra locales.
-if [ -n "${LANG}" ] && ! locale -a 2>/dev/null | grep -qix "${LANG/.UTF-8/.utf8}"; then
+if [ -n "${LANG}" ] && ! locale -a 2>/dev/null | sed -E 's/\.utf-?8$/.utf8/I' | grep -Fxiq "$(printf '%s' "${LANG}" | sed -E 's/\.utf-?8$/.utf8/I')"; then
   echo "*** WARNING: the locale ${LANG} is not generated in this image, so the server will fall back to the default one. Rebuild the image with --build-arg EXTRA_LOCALES=\"${LANG}\" to add it ***"
 fi
 
@@ -330,6 +359,10 @@ fi
 export LD_LIBRARY_PATH="${STEAMAPPDIR}/jre64/lib:${LD_LIBRARY_PATH}"
 
 ## Fix the permissions in the data and workshop folders
+# Create both roots first: a fresh container has no steamapps/workshop directory yet. The
+# recursive chown is kept on purpose even when the root already belongs to steam, because
+# a mod added from outside can be owned by another user while the root is correct.
+mkdir -p "${STEAMAPPDIR}/steamapps/workshop" "${HOMEDIR}/Zomboid"
 chown -R "${USER}:${USER}" "${STEAMAPPDIR}/steamapps/workshop" "${HOMEDIR}/Zomboid"
 # When binding a host folder with Docker to the container, the resulting folder has these permissions "d---" (i.e. NO `rwx`) 
 # which will cause runtime issues after launching the server.
@@ -401,12 +434,26 @@ shutdown_server() {
 # irrelevant.
 export LANG
 cd "${STEAMAPPDIR}" || exit 1
-pwd
+
+# Until the server PID exists the real handler cannot wait for it, but a signal in that
+# small window must not kill this script and leave an orphaned server behind. Park the
+# request in a flag and shut the server down as soon as it has been started.
+SERVER_PID=""
+SHUTDOWN_REQUESTED=0
+pre_launch_shutdown() {
+  SHUTDOWN_REQUESTED=1
+}
+trap pre_launch_shutdown TERM INT
+
 runuser -u steam -- ./start-server.sh "${ARGS[@]}" <"${SERVER_CONSOLE}" &
 SERVER_PID=$!
 
 # Installed only once the PID is known, so the handler can never reference an unset PID.
 trap shutdown_server TERM INT
+
+if [ "${SHUTDOWN_REQUESTED}" == "1" ]; then
+  shutdown_server
+fi
 
 wait "${SERVER_PID}"
 SERVER_EXIT=$?
