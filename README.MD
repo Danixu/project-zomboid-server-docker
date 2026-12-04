@@ -105,8 +105,9 @@ exact same server build. Its tag is the base tag plus a `-manager` suffix:
 The moving tags follow the base ones: `latest-manager` and `latest-release-manager` point
 at the newest stable manager image, and `latest-unstable-manager` at the newest beta one.
 The manager image is rebuilt whenever its base image is built, using the base tag as the
-`PZ_BASE_TAG` build argument. The cloned branch can be changed with `MANAGER_REPO_BRANCH`
-(defaults to `main`).
+`PZ_BASE_TAG` build argument. If its build or push fails after the base was already
+published, the next scheduled run retries it for the newest published base tag. The cloned
+branch can be changed with `MANAGER_REPO_BRANCH` (defaults to `main`).
 
 ## Soft Reset
 
