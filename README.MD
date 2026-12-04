@@ -90,6 +90,24 @@ This will work only when using the `docker compose` command. If you are building
 docker build --compress --no-cache --build-arg STEAMAPPBRANCH=<branch-name> .
 ```
 
+## Manager image
+
+Every base image is also published as a manager image, built from
+[project-zomboid-manager](https://github.com/Danixu/project-zomboid-manager) on top of the
+exact same server build. Its tag is the base tag plus a `-manager` suffix:
+
+| Base tag | Manager tag |
+|---|---|
+| `42.22.2-release` | `42.22.2-release-manager` |
+| `42.22.2-release-2` | `42.22.2-release-2-manager` |
+| `42.22.3-unstable` | `42.22.3-unstable-manager` |
+
+The moving tags follow the base ones: `latest-manager` and `latest-release-manager` point
+at the newest stable manager image, and `latest-unstable-manager` at the newest beta one.
+The manager image is rebuilt whenever its base image is built, using the base tag as the
+`PZ_BASE_TAG` build argument. The cloned branch can be changed with `MANAGER_REPO_BRANCH`
+(defaults to `main`).
+
 ## Soft Reset
 
 Soft reset will perform the following tasks:
@@ -155,7 +173,7 @@ In the scripts folders there are three scripts:
 
 * entry.sh: The script used in the image to start the server
 * search_folder.sh: Script to search through mod folders for any maps
-* get_updates.sh: will perform a search of the latest version on the forum and the website to download and build the latest stable and unstable version. The local image will be created and it will try to upload the image to the Dockerhub website, but it will fail by the lack of permissions.
+* get_updates.sh: will perform a search of the latest version on the forum and the website to download and build the latest stable and unstable version. The local image will be created and it will try to upload the image to the Dockerhub website, but it will fail by the lack of permissions. For each published base image it also clones the manager repository and publishes the matching `-manager` image (see [Manager image](#manager-image)).
 
 Besides new Project Zomboid versions, the scheduled workflow also rebuilds the image whenever the Dockerfile or the scripts copied into it changed after the published image was built, so a merged fix reaches Docker Hub within six hours without any manual step. To publish right away instead of waiting, run the `Docker Image CI` workflow manually with the `force_build` option ticked, or run the script by hand with `FORCE_BUILD=true ./scripts/get_updates.sh`.
 
