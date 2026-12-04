@@ -9,9 +9,16 @@ STEAM_GAME_APPID=108600
 BUILD_UNSTABLE_VERSIONS=true
 # The manager is published as a second image built on top of every base image that is
 # pushed. Its Dockerfile takes the base tag as a build argument, so it always ships the
-# very same server version as the tag it is published under (42.22.2-release-manager).
-MANAGER_REPO_URL="https://github.com/Danixu/project-zomboid-manager.git"
-MANAGER_REPO_BRANCH="${MANAGER_REPO_BRANCH:-main}"
+# very same server version as the tag it is published under.
+#
+# The manager source is pinned to its latest GitHub release, and the release tag is part
+# of the image tag: 42.22.2-release-manager-v20261204. That makes the published tag itself
+# the state: if the tag exists, that base + manager release combination is already out, so
+# no local persistence is needed. Pre-releases and drafts are ignored.
+MANAGER_REPO="Danixu/project-zomboid-manager"
+MANAGER_REPO_URL="https://github.com/${MANAGER_REPO}.git"
+MANAGER_RELEASES_API="https://api.github.com/repos/${MANAGER_REPO}/releases/latest"
+MANAGER_RELEASE_TAG=""
 # Build even when the detected server version is not newer than the published image. The
 # image is only rebuilt when Project Zomboid itself gets a new version, so a change to the
 # Dockerfile or to the scripts never reaches Docker Hub on its own. The result is published
@@ -104,8 +111,8 @@ function fetch_published_tags(){
 }
 
 # Prints the highest version published in a track ("release" or "unstable"), or nothing
-# when the track has no tags yet. Only base image tags are considered: "<tag>-manager"
-# shares the version but must not affect the revision counter.
+# when the track has no tags yet. Only base image tags are considered: manager tags
+# ("<tag>-manager-<release>") share the version but must not affect the revision counter.
 function latest_published_version(){
   local branch="$1"
   local tag version highest=""
@@ -148,14 +155,70 @@ function next_revision_tag(){
 
 ###########################################
 ##
+## Resolving the manager release
+##
+## The latest stable release is read from GitHub and cached for the run. The source is
+## cloned from that release tag, not from the branch, so the image contains exactly the
+## published release.
+##
+## A failed lookup is fatal for the manager step: building an image with an unknown
+## release could publish something that does not match its tag. Pre-releases and drafts
+## are ignored because /releases/latest only returns a published stable release.
+###########################################
+function load_manager_release(){
+  local response
+  local auth=()
+
+  if [ -n "${MANAGER_RELEASE_TAG}" ]; then
+    return 0
+  fi
+  if [ -n "${GITHUB_TOKEN:-}" ]; then
+    auth=(-H "Authorization: Bearer ${GITHUB_TOKEN}")
+  fi
+  if ! response=$(curl -fsSL --retry 3 --retry-delay 5 "${auth[@]}" \
+       -H "Accept: application/vnd.github+json" "${MANAGER_RELEASES_API}"); then
+    return 1
+  fi
+  if ! echo "${response}" | jq -e '(.tag_name | type == "string" and length > 0)
+       and (.draft == false) and (.prerelease == false)' >/dev/null 2>&1; then
+    return 1
+  fi
+  MANAGER_RELEASE_TAG=$(echo "${response}" | jq -r '.tag_name')
+}
+
+# Prints the image tag for a base tag and the loaded manager release:
+# 42.22.2-release -> 42.22.2-release-manager-v20261204.
+# Release names can contain characters Docker tags do not allow (for example "/" in
+# "release/1.4.0"), so the component is sanitised and shortened before use.
+function manager_image_tag(){
+  local base_tag="$1"
+  local release="${MANAGER_RELEASE_TAG}"
+  local slug
+
+  if [ -z "${release}" ]; then
+    echo "*** ERROR: the manager release was not loaded before building its tag ***" >&2
+    return 1
+  fi
+  slug=$(printf '%s' "${release}" | sed -E 's/[^A-Za-z0-9_.-]+/-/g; s/^[._-]+//; s/[-._]+$//')
+  slug=${slug:0:40}
+  if [ -z "${slug}" ]; then
+    echo "*** ERROR: manager release '${release}' cannot be used in a Docker tag ***" >&2
+    return 1
+  fi
+  echo "${base_tag}-manager-${slug}"
+}
+
+###########################################
+##
 ## Building and pushing the manager image
 ##
 ## Usage: publish_manager_image <base tag> [moving tag...]
 ##
-## The manager image is built from the project-zomboid-manager repository on top of the
-## base image tag that was just published, and receives the same tag with a "-manager"
-## suffix (42.22.2-release -> 42.22.2-release-manager). Any extra tag is pushed too, so
-## the moving tags (latest-release-manager...) keep pointing at the newest build.
+## The manager image is built from the latest project-zomboid-manager release on top of
+## the base image tag that was just published, and receives the base tag plus "-manager-"
+## and the release tag (42.22.2-release -> 42.22.2-release-manager-v20261204). Any extra
+## tag is pushed too, so the moving tags (latest-release-manager...) keep pointing at the
+## newest build.
 ##
 ## Every failure aborts the run: the manager image must never be advertised as published
 ## when its base, its build or any of its pushes failed.
@@ -163,16 +226,24 @@ function next_revision_tag(){
 function publish_manager_image(){
   local base_tag="$1"
   shift
-  local manager_tag="${base_tag}-manager"
+  local manager_tag
   local manager_dir
   local tag
   local build_tags=()
 
-  manager_dir=$(mktemp -d)
-  echo -e "\n\nBuilding the manager image ${DOCKER_IMAGE}:${manager_tag} on top of ${DOCKER_IMAGE}:${base_tag}..."
+  if ! load_manager_release; then
+    echo -e "\n\n*** ERROR: could not read the latest manager release from GitHub (${MANAGER_REPO}) ***\n\n"
+    return 1
+  fi
+  if ! manager_tag=$(manager_image_tag "${base_tag}"); then
+    return 1
+  fi
 
-  if ! git clone --depth 1 --branch "${MANAGER_REPO_BRANCH}" "${MANAGER_REPO_URL}" "${manager_dir}"; then
-    echo -e "\n\n*** ERROR: could not clone ${MANAGER_REPO_URL} (${MANAGER_REPO_BRANCH}) ***\n\n"
+  manager_dir=$(mktemp -d)
+  echo -e "\n\nBuilding the manager image ${DOCKER_IMAGE}:${manager_tag} (release ${MANAGER_RELEASE_TAG}) on top of ${DOCKER_IMAGE}:${base_tag}..."
+
+  if ! git clone --depth 1 --branch "${MANAGER_RELEASE_TAG}" "${MANAGER_REPO_URL}" "${manager_dir}"; then
+    echo -e "\n\n*** ERROR: could not clone ${MANAGER_REPO_URL} release ${MANAGER_RELEASE_TAG} ***\n\n"
     rm -rf "${manager_dir}"
     return 1
   fi
@@ -200,24 +271,31 @@ function publish_manager_image(){
   done
 }
 
-# Publishes the manager image for the newest published base tag of a track when it is
-# missing. This recovers from a run where the base image was pushed but the manager build
-# or push failed: without it the next runs see the base as up to date and never retry, so
-# the manager would stay missing until a new server version is released.
+# Publishes the manager image for the newest published base tag of a track when the
+# combination with the latest manager release is missing. The published tag is the state,
+# so this also retries a failed build or push, and picks up a new manager release even
+# when the base image has not changed.
 function ensure_manager_image(){
   local branch="$1"
   shift
-  local base_tag
+  local base_tag expected_tag
 
   base_tag=$(newest_published_tag "${branch}")
   if [ -z "${base_tag}" ]; then
     return 0
   fi
-  if echo "${ALL_TAGS}" | grep -Fxq "${base_tag}-manager"; then
+  if ! load_manager_release; then
+    echo -e "\n\n*** ERROR: could not read the latest manager release from GitHub (${MANAGER_REPO}) ***\n\n"
+    return 1
+  fi
+  if ! expected_tag=$(manager_image_tag "${base_tag}"); then
+    return 1
+  fi
+  if echo "${ALL_TAGS}" | grep -Fxq "${expected_tag}"; then
     return 0
   fi
 
-  echo -e "\n\nManager image ${DOCKER_IMAGE}:${base_tag}-manager is missing. Publishing it...\n"
+  echo -e "\n\nManager image ${DOCKER_IMAGE}:${expected_tag} is missing. Publishing it...\n"
   publish_manager_image "${base_tag}" "$@" || return 1
 }
 
@@ -399,7 +477,7 @@ if [ "${BUILD_UNSTABLE_VERSIONS}" == "true" ]; then
     docker build --compress --no-cache --network=host --build-arg STEAMAPPBRANCH=pre-release -t ${DOCKER_IMAGE}:latest-unstable -t ${DOCKER_IMAGE}:${UNSTABLE_TAG} . || exit 1
     docker push ${DOCKER_IMAGE}:${UNSTABLE_TAG} || exit 1
     docker push ${DOCKER_IMAGE}:latest-unstable || exit 1
-    # The manager image for this exact beta, e.g. 42.22.3-unstable-manager.
+    # The manager image for this exact beta, e.g. 42.23.0-unstable-manager-v20261204.
     publish_manager_image "${UNSTABLE_TAG}" latest-unstable-manager || exit 1
   elif [ "${NEW_VERSION}" == 0 ]; then
     echo -e "\n\nThere is no new unstable version of the Zomboid server\n\n"
@@ -452,7 +530,7 @@ if [ "${FORCE_BUILD}" == "true" ] || [ "${STABLE_OUTDATED}" == "true" ] || [ "${
   docker push ${DOCKER_IMAGE}:${STABLE_TAG} || exit 1
   docker push ${DOCKER_IMAGE}:latest-release || exit 1
   docker push ${DOCKER_IMAGE}:latest || exit 1
-  # The manager image for this exact stable build, e.g. 42.22.2-release-manager.
+  # The manager image for this exact stable build, e.g. 42.22.2-release-manager-v20261204.
   publish_manager_image "${STABLE_TAG}" latest-release-manager latest-manager || exit 1
 elif [ "${NEW_VERSION}" == 0 ]; then
   echo -e "\n\nThere is no new stable version of the Zomboid server\n\n"
