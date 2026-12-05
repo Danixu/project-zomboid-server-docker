@@ -10,8 +10,9 @@ services:
       context: .
       dockerfile: Dockerfile
       args:
-        # Reads STEAMAPPBRANCH from your .env file to set the build version (ARG).
-        - STEAMAPPBRANCH=${STEAMAPPBRANCH}
+        # Reads STEAMAPPBRANCH from your .env file to set the build version (ARG). An
+        # unset variable means the stable (public) branch.
+        - STEAMAPPBRANCH=${STEAMAPPBRANCH:-public}
         # Extra locales to generate in the image, so they can be selected with LANG.
         - EXTRA_LOCALES=${EXTRA_LOCALES:-es_ES.UTF-8}
     env_file:
@@ -22,6 +23,9 @@ services:
       # was unreachable from outside the container.
       - "${PORT:-16261}:${PORT:-16261}/udp"
       - "${UDPPORT:-16262}:${UDPPORT:-16262}/udp"
+      # Optional additional Steam ports. Set STEAMPORT1/STEAMPORT2 in .env and uncomment.
+      # - "${STEAMPORT1}:${STEAMPORT1}/udp"
+      # - "${STEAMPORT2}:${STEAMPORT2}/udp"
       - "27015:27015/tcp"
     volumes:
       # Server data
