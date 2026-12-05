@@ -1,180 +1,474 @@
 # Project Zomboid dedicated server container
 
-This Dockerfile downloads the Project Zombie dedicated server using SteamCMD. Will allow you to deploy with ease a server in Kubernetes, Docker...
+A Docker image that downloads and runs the **Project Zomboid dedicated server** with
+SteamCMD, ready for Docker, Docker Compose and Kubernetes.
 
-The ready to use image is available here:
+The ready-to-use image is published on Docker Hub:
 
-https://hub.docker.com/r/danixu86/project-zomboid-dedicated-server
+<https://hub.docker.com/r/danixu86/project-zomboid-dedicated-server>
 
-> **Note:** Build 42 is now the stable build, so the default image already runs it. The `unstable` branch this note used to point at no longer exists on Steam: setting `STEAMAPPBRANCH` to it today fails the build with `ERROR! Failed to set beta 'unstable'`. See [SteamDB](https://steamdb.info/app/108600/depots/) for the branches that currently exist.
+All tags are listed at
+<https://hub.docker.com/r/danixu86/project-zomboid-dedicated-server/tags>.
 
-**WARNING:** Running the image on Windows using WSL2 in Docker Desktop will make the server startup times significantly slower. This is fine unless you are running alot of mods in which case server startup times may vary from 15 - 40 minutes. The best way to solve this problem is to run your container on a Linux based system or in a Linux VM.
+The newest server image of each track is also published as a **manager image**, with a
+Django web interface to start and stop the server, edit its configuration, manage players
+and mods, read logs and create backups. See [Manager image](#manager-image).
 
-## Run time environment variables
+> **Note:** Build 42 is the stable build, so the default image already runs it. The old
+> `unstable` Steam branch no longer exists: setting `STEAMAPPBRANCH=unstable` fails with
+> `ERROR! Failed to set beta 'unstable'`. When a beta is open, its name is `pre-release`.
+> See [SteamDB](https://steamdb.info/app/108600/depots/) for the branches that currently
+> exist.
 
-This image uses some env variables as arguments in the server command, allowing to configure it. The image supports the following environment variables:
+> **Warning:** running the image on Windows through WSL2 in Docker Desktop makes server
+> startup significantly slower, especially with many mods (15–40 minutes is possible). Use
+> a Linux host or a Linux VM if startup time matters.
 
-`ADMINUSERNAME:` Sets the administrator username, otherwise `admin` will be used.
+## Contents
 
-`ADMINPASSWORD:` Sets or changes the admin password. Is mandatory at first startup or will fail. I recommend to remove it once the server is started because the server logs every argument in clear text (if doesn't cares, you can leave it).
+- [Quick start](#quick-start)
+- [Image tags](#image-tags)
+- [Run-time environment variables](#run-time-environment-variables)
+- [Build-time variables](#build-time-variables)
+- [Compose variables](#compose-variables)
+- [Manager image](#manager-image)
+- [Persistent data](#persistent-data)
+- [Required ports](#required-ports)
+- [How startup works](#how-startup-works)
+- [Scripts folder](#scripts-folder)
+- [Soft reset](#soft-reset)
+- [Troubleshooting](#troubleshooting)
+- [License](#license)
 
-`PASSWORD:` Sets or changes server password. Is optional.
+## Quick start
 
-`RCONPASSWORD:` Sets or changes RCON  password. Must be secure.
+### Base server image
 
-`PUBLIC:` Shows the server on the in-game browser if `true`, Hides it if `false`. Keeps the setting in the setting file if unset (`false` at first start). 
+1. Copy the environment template and edit it:
 
-`DISPLAYNAME:` Sets or changes the servers name in the server browser. Keeps the setting in the setting file if unset.  
+   ```bash
+   cp .env.template .env
+   ```
 
-`CACHEDIR:` Set the folder where the data will be stored. By default the server stores the data in the Zomboid folder in home directory (/home/steam/Zomboid). Is recommended to store this data into a persistent volume to keep the server state.
+   `ADMINPASSWORD` is mandatory on the first start: replace the `ChangeMePlease` value from
+   the template. The rest of the variables are optional; see
+   [Run-time environment variables](#run-time-environment-variables).
 
-`COOP:` Runs a coop server instead of a dedicated server. Disables the default admin from being accessible. Disabled by default.
+2. Start the container:
 
-`DEBUG:` Enable the debug mode in server
+   ```bash
+   docker compose up -d
+   ```
 
-`FORCEUPDATE:` Force a server update on every start. This process can be slow if the image is old.
+   Compose uses the published `latest` image. To build the image from this checkout
+   instead, add `--build`:
 
-`FORCESTEAMCLIENTSOUPDATE:` Forcibly update the steamclient.so libraries in the pz-dedicated directory before starting the server. May help with Workshop item downloads. Do not set if everything works fine.
+   ```bash
+   docker compose up -d --build
+   ```
 
-`IP:` Set the interface IP where the server will listen. By default all the interfaces.
+3. Follow the logs:
 
-`MIN_MEMORY:` Initial memory allocation for the JVM (e.g., 2048m).
+   ```bash
+   docker compose logs -f
+   ```
 
-`MAX_MEMORY:` Maximum memory limit for the JVM (e.g., 4096m).
-
-`MEMORY:` Amount of memory to use in the server JVM (e.g., 8096m). This variable is used as a fallback for both minimum and maximum memory if `MIN_MEMORY` and `MAX_MEMORY` are not defined.
-
-`MODFOLDERS`: Mod folders to use to load the game mods. Allowed options are workshop, steam, and mods. Options must be separated by comma, for example: workshop,steam,mods
-
-`NOSTEAM:` Starts the server in NoSteam mode, allowing to non steam users to connect.
-
-`PORT:` Set the server port. By default 16261
-
-`UDPPORT:` Set the second UDP port used by the server for direct connections (the `UDPPort` setting in the server INI file). By default 16262. This setting has no command line argument, so it is applied through the INI file.
-
-`SERVERNAME:` Set the server name, which allows you to have multiple server versions. Changing the name will create a new server data, so current progress will not be available. Also will not be lost, just reverting the server name change will load it again. **NOTE: Don't use spaces or special characters or admin user will fail**
-
-`SERVERPRESET:` Set the new servers default preset. If not set, the default is apocalypse. Allowed options are Apocalypse, Beginner, Builder, FirstWeek, SixMonthsLater, Survival and Survivor.
-
-`SERVERPRESETREPLACE:` Replace the server preset by the one seted by the SERVERPRESET variable. By default false to avoid to replace custom configurations once the server has started.
-
-`SOFTRESET:` Performs a soft reset in the server. More info in the Soft Reset section.
-
-`STEAMPORT1 & STEAMPORT2:` Sets the two additional ports required for steam to work. I guess that those ports are UDP, but it can be also TCP.
-
-`STEAMVAC:` Enables or disables de SteamVac protection in server
-
-`WORKSHOP_IDS:` Semicolon separated list of Workshop IDs to install to the server. Leaving this empty will clear any existing value!
-
-`MOD_IDS:` Semicolon separated list of Mod IDs to install to the server. NOTE - B42 changes the way mod IDs must be supplied (\mod1;\mod2 inside the servertest.ini file) when defining this variable, preceed each mod id with two backslashes (\\) to escape the backslash into the ini file. Leaving this empty will clear any existing value, the same way `WORKSHOP_IDS` does. Use `SELF_MANAGED_MODS` if you want to keep the value written in the INI file.
-
-`SELF_MANAGED_MODS:` When set to `1` or `true`, the container will NOT modify the `Mods` or `WorkshopItems` entries in the server INI. Use this if you manage mods/workshop items externally (for example via bind mounts or an external workshop manager). Default behavior (when unset or `false`) is for the entrypoint script to update `Mods` and `WorkshopItems` based on `MOD_IDS`/`WORKSHOP_IDS`.
-
-For example, [PZMM](https://github.com/SEVNC3/pz-mod-manager) (free, open source) writes a mod profile's `Mods=`, `WorkshopItems=` and `Map=` lines into the INI from the host: `PZ_HOME=./data pzmm server export <SERVERNAME>`.
-
-`LANG:` This env variable will set the container locales, which will be used by the pz server to set the language. Example (en_US.UTF-8, es_ES.UTF-8...). Only the locales generated in the image can be used: the base image provides `en_US.UTF-8` and the image adds the ones listed in the `EXTRA_LOCALES` build argument. A warning is printed on startup when the requested locale is missing.
-
-Mods will install on second server start
-
-Maps are added on the same start on which the mods are detected, right after the workshop items have been downloaded.
-
-## Build time environment variables
-
-This env variables will be used at build time to generate the image.
-
-`STEAMAPPBRANCH:` Sets the Project Zomboid beta branch to download. If not set, the stable (public) branch is used, which is what you want unless a beta is currently open. You can see a list of branches in the [SteamDB website](https://steamdb.info/app/108600/depots/).
-
-This will work only when using the `docker compose` command. If you are building the image using the `docker build` command, then must be passed as argument, for example:
+Without Compose, the equivalent command is:
 
 ```bash
-docker build --compress --no-cache --build-arg STEAMAPPBRANCH=<branch-name> .
+docker run -d --name pz-server \
+  --restart unless-stopped \
+  --stop-timeout 120 \
+  -p 16261:16261/udp -p 16262:16262/udp -p 27015:27015/tcp \
+  -v "$PWD/data:/home/steam/Zomboid" \
+  -v "$PWD/workshop-mods:/home/steam/pz-dedicated/steamapps/workshop" \
+  --env-file .env \
+  danixu86/project-zomboid-dedicated-server:latest
 ```
+
+The server stores its world, configuration, database and logs in
+`/home/steam/Zomboid` (or `CACHEDIR`). Mount that path on a persistent volume (the provided
+`docker-compose.yml` uses `./data`) or the world is lost when the container is recreated.
+
+### Manager image
+
+The manager image is a complete image with its own entrypoint: it runs the web interface and
+the PZ server inside the same container. Use the tag that matches the server version you
+want, with its own data volumes. Copy `.env` from the manager repository's `.env.example`;
+the `.env.template` in this repository configures the base image, not the manager.
+
+```yaml
+services:
+  web:
+    image: danixu86/project-zomboid-dedicated-server:42.22.2-release-2-manager-v20261204
+    restart: unless-stopped
+    stop_grace_period: 120s
+    env_file:
+      - .env
+    ports:
+      - "8000:8000"            # web interface
+      - "16261:16261/udp"
+      - "16262:16262/udp"
+      - "27015:27015/tcp"      # RCON
+    volumes:
+      - ./data:/home/steam/Zomboid
+      - ./workshop-mods:/home/steam/pz-dedicated/steamapps/workshop
+      - ./app-data:/app/data
+      - ./app-media:/app/media
+```
+
+After the first start, create the Django administrator with
+`docker compose exec web python manage.py createsuperuser` and open
+`http://localhost:8000`. The manager generates the PZ admin and RCON passwords and stores
+them in its own database, so the PZ settings are managed from the web interface rather than
+from this `.env`. See the
+[manager repository](https://github.com/Danixu/project-zomboid-manager) for the full
+`.env.example` and first-run steps.
+
+## Image tags
+
+| Tag | Meaning |
+|---|---|
+| `latest` | Newest stable server image. |
+| `latest-release` | Same image as `latest`. |
+| `latest-unstable` | Newest beta server image. The tag only moves while a beta is open. |
+| `<version>-release` | A specific stable server version. |
+| `<version>-release-N` | Rebuild (`-2`, `-3`…) of a version that was already published. |
+| `<version>-unstable`, `<version>-unstable-N` | Beta version and its rebuilds. |
+| `<base-tag>-manager-<release>` | Manager image on top of that exact base tag, for example `42.22.2-release-2-manager-v20261204`. |
+| `latest-manager`, `latest-release-manager` | Newest stable manager image. |
+| `latest-unstable-manager` | Newest beta manager image. |
+
+A published version tag is **never overwritten**. Rebuilding an existing version publishes
+a new revision (`42.20.4-release-2`, then `-3`…) and moves `latest`, `latest-release` and
+the manager moving tags to it, so a pinned tag always keeps pointing at the same image.
+
+## Run-time environment variables
+
+The entrypoint accepts the following variables. Values are read on every start, so a
+container restart applies changes. Boolean variables are enabled with `1` or `true`
+(case-insensitive); anything else, including `0` or `false`, leaves them disabled.
+`STEAMVAC` is the exception: it only accepts `true` or `false`.
+An unset variable usually leaves the value already stored in the server INI untouched;
+`MOD_IDS` and `WORKSHOP_IDS` are the exception (see [Mods and Workshop](#mods-and-workshop)).
+
+### Server identity and access
+
+| Variable | Default | Description |
+|---|---|---|
+| `SERVERNAME` | `servertest` | Server and data profile name. Changing it creates a new world; the old one is kept and is used again if you revert the name. Do not use spaces or special characters. |
+| `ADMINUSERNAME` | `admin` | Administrator username. Existing admins are not renamed. |
+| `ADMINPASSWORD` | — | Admin password. Mandatory on the first start. Remove it afterwards if you prefer: the server writes command-line arguments to its logs in clear text. |
+| `PASSWORD` | — | Server join password, written to the INI. |
+| `RCONPASSWORD` | — | RCON password, written to the INI. Required to use RCON. |
+| `DISPLAYNAME` | — | Server name shown in the in-game browser (`PublicName`). |
+| `PUBLIC` | INI value | `true` lists the server in the in-game browser, `false` hides it. |
+| `DEBUG` | `false` | Starts the server in debug mode. |
+| `COOP` | `false` | Runs a co-op server instead of a dedicated server, disabling the default admin. |
+| `NOSTEAM` | `false` | Disables Steam integration so non-Steam clients can connect. |
+
+### Network
+
+| Variable | Default | Description |
+|---|---|---|
+| `IP` | All interfaces | Interface the server listens on (`-ip`). |
+| `PORT` | `16261` | Main game port (`-port`). |
+| `UDPPORT` | `16262` | Secondary UDP port for direct connections (`UDPPort` in the INI; there is no command-line argument). |
+| `STEAMPORT1` | INI value | First additional Steam port (`-steamport1`). |
+| `STEAMPORT2` | INI value | Second additional Steam port (`-steamport2`). |
+| `STEAMVAC` | INI value | `true` or `false` enables or disables Steam VAC (`-steamvac`). |
+
+### Memory
+
+| Variable | Default | Description |
+|---|---|---|
+| `MIN_MEMORY` | — | Initial JVM heap, for example `2048m`. |
+| `MAX_MEMORY` | — | Maximum JVM heap, for example `4096m`. |
+| `MEMORY` | — | Used as both initial and maximum heap when `MIN_MEMORY` and `MAX_MEMORY` are not set. |
+
+`MIN_MEMORY` and `MAX_MEMORY` only take effect when **both** are set; otherwise use
+`MEMORY`.
+
+### Mods and Workshop
+
+| Variable | Default | Description |
+|---|---|---|
+| `WORKSHOP_IDS` | — | Semicolon-separated Workshop IDs to install. An empty value clears the existing list. |
+| `MOD_IDS` | — | Semicolon-separated Mod IDs written to the INI. An empty value clears the existing list. |
+| `MODFOLDERS` | `workshop,steam,mods` | Comma-separated mod sources and load order. |
+| `SELF_MANAGED_MODS` | `false` | When `true`, the entrypoint does **not** modify `Mods` or `WorkshopItems` in the INI. Use it when another tool manages them. |
+
+An empty or unset `MOD_IDS`/`WORKSHOP_IDS` **clears** the corresponding INI entry on every
+start. Set `SELF_MANAGED_MODS=true` when another tool writes those entries.
+
+> In Build 42, mod IDs in the INI need a leading backslash. When setting `MOD_IDS` in
+> `.env`, write two backslashes per mod, for example `MOD_IDS=\\mod1;\\mod2`, so the INI
+> receives `\mod1;\mod2`.
+
+[PZMM](https://github.com/SEVNC3/pz-mod-manager) is an example of an external manager that
+writes `Mods=`, `WorkshopItems=` and `Map=` from the host: `PZ_HOME=./data pzmm server
+export <SERVERNAME>`. Pair it with `SELF_MANAGED_MODS=true`.
+
+### Updates
+
+| Variable | Default | Description |
+|---|---|---|
+| `FORCEUPDATE` | `false` | Runs a SteamCMD update on every start. It retries three times and aborts the start if the update keeps failing. |
+| `FORCESTEAMCLIENTSOUPDATE` | `false` | Copies fresh `steamclient.so` libraries before starting. Only use it if Workshop downloads are failing. |
+| `STEAMAPPBRANCH` | image value (`public`) | Branch used by `FORCEUPDATE`. It is also the build-time branch; see [Build-time variables](#build-time-variables). |
+
+To update the server, the reproducible way is to publish a new image and recreate the
+container:
+
+```bash
+docker compose pull
+docker compose up -d
+```
+
+`FORCEUPDATE=true` updates the server copy inside the running container. That copy is not
+one of the mounted paths, so the update disappears when the container is recreated.
+
+### Presets and soft reset
+
+| Variable | Default | Description |
+|---|---|---|
+| `SERVERPRESET` | — (server defaults) | Preset copied to `SandboxVars.lua` when the profile is created. An unknown name aborts the start. |
+| `SERVERPRESETREPLACE` | `false` | When `true`, overwrites an existing `SandboxVars.lua` with the selected preset on every start. |
+| `SOFTRESET` | `false` | Enables the soft-reset option. See [Soft reset](#soft-reset) before using it. |
+
+Available presets in Build 42: `Apocalypse`, `Extinction`, `Outbreak`, `Rising`,
+`SixMonthsLater`.
+
+### Locale
+
+| Variable | Default | Description |
+|---|---|---|
+| `LANG` | `en_US.UTF-8` in `.env.template` | Locale used by the server. |
+
+The image does not set `LANG` itself, so a plain `docker run` without it falls back to the
+base image locale. Only generated locales are available: the base image provides
+`en_US.UTF-8`, and `EXTRA_LOCALES` adds more at build time. A warning is printed when the
+requested locale is missing.
+
+### Data directory
+
+| Variable | Default | Description |
+|---|---|---|
+| `CACHEDIR` | — (server default: `$HOME/Zomboid`) | Server data directory (`-cachedir`). When set, mount that path on a persistent volume instead of `/home/steam/Zomboid`. |
+
+## Build-time variables
+
+| Variable | Default | Description |
+|---|---|---|
+| `STEAMAPPBRANCH` | `public` | Steam branch to download at build time. Leave it unset for stable; use `pre-release` when a beta is open. See [SteamDB](https://steamdb.info/app/108600/depots/). |
+| `EXTRA_LOCALES` | `es_ES.UTF-8` | Space-separated locales to generate in the image, so `LANG` can select them. |
+
+Build directly:
+
+```bash
+docker build --build-arg STEAMAPPBRANCH=pre-release -t pz-server .
+```
+
+Or let Docker Compose read `STEAMAPPBRANCH` and `EXTRA_LOCALES` from `.env` (an unset
+`STEAMAPPBRANCH` means `public`):
+
+```bash
+docker compose build
+```
+
+`STEAMAPPBRANCH` is also stored in the image environment, so `FORCEUPDATE` keeps updating
+the same branch at runtime.
+
+## Compose variables
+
+The provided `docker-compose.yml` also reads these variables from `.env` (Docker Compose
+loads that file automatically):
+
+| Variable | Default | Description |
+|---|---|---|
+| `PROJECT_ZOMBOID_DATA` | `./data` | Host path mounted at `/home/steam/Zomboid`. |
+| `PROJECT_ZOMBOID_WORKSHOP_MODS` | `./workshop-mods` | Host path mounted at `/home/steam/pz-dedicated/steamapps/workshop`. |
+
+`PORT` and `UDPPORT` are also used for the published UDP ports, so changing one in `.env`
+moves both the server and the host mapping.
 
 ## Manager image
 
-Every base image is also published as a manager image, built from
-[project-zomboid-manager](https://github.com/Danixu/project-zomboid-manager) on top of the
-exact same server build. Its tag is the base tag plus a `-manager` suffix:
+The newest published base image of each track is also published as a manager image, built
+from the latest stable
+[project-zomboid-manager](https://github.com/Danixu/project-zomboid-manager) release on top
+of the exact same server build. The tag is the base tag plus `-manager-` and the manager
+release tag:
 
 | Base tag | Manager tag |
 |---|---|
-| `42.22.2-release` | `42.22.2-release-manager` |
-| `42.22.2-release-2` | `42.22.2-release-2-manager` |
-| `42.22.3-unstable` | `42.22.3-unstable-manager` |
+| `42.22.2-release-2` | `42.22.2-release-2-manager-v20261204` |
+| `42.23.0-unstable-2` | `42.23.0-unstable-2-manager-v20261204` |
 
 The moving tags follow the base ones: `latest-manager` and `latest-release-manager` point
 at the newest stable manager image, and `latest-unstable-manager` at the newest beta one.
-The manager image is rebuilt whenever its base image is built, using the base tag as the
-`PZ_BASE_TAG` build argument. The cloned branch can be changed with `MANAGER_REPO_BRANCH`
-(defaults to `main`).
 
-## Soft Reset
+The source is cloned from the manager release tag, and that tag is part of the image tag,
+so the published tag itself is the state: there is no local bookkeeping. The manager image
+is built for the newest published base tag of each track whenever that base is built, when
+a new stable manager release appears, and again if a previous build or push failed.
+Pre-releases and drafts are ignored. The base image and tag are passed as the
+`PZ_BASE_IMAGE` and `PZ_BASE_TAG` build arguments.
 
-Soft reset will perform the following tasks:
+> Tags ending in `-manager` without a release suffix (for example
+> `42.22.2-release-manager`) come from an older tag scheme. Use the
+> `-manager-<release>` tags or the moving `latest-*-manager` tags instead.
 
-* Removes items from the ground.
-* Removes items from containers and replaces them with new loot. This includes player-made containers.
-* Removes corpses and zombified players.
-* Resets zombies.
-* Removes blood splatter.
-* Resets building alarms.
-* Resets the game clock. I’m not positive if this resets to day 1, but the original blog post implies that it does. So this would bring water and electricity back. Assuming your server settings have them * available at day 1.
-* Player-made buildings won’t be deleted.
-* Player inventories won’t reset.
+## Persistent data
 
-Removing the following files in the Server data folder (ToDo: I have to search the equivalent files in modern version):
+| Host path (compose default) | Container path | Contents |
+|---|---|---|
+| `./data` | `/home/steam/Zomboid` | World saves, INI files, PZ database, logs and backups. |
+| `./workshop-mods` | `/home/steam/pz-dedicated/steamapps/workshop` | Workshop mods and maps. |
 
-* all zombie_X_Y.bin files
-* map_t.bin
-* map_meta.bin
-* reanimated.bin
+The container creates both paths, and Docker creates the host bind directories when they do
+not exist. Keep them if you want to preserve the world, users, bans or mods. The server
+installation itself (`STEAMAPPDIR`) is part of the image and is not persisted; install a new
+image to update it.
 
-Currently is not working correctly and will cause the server to crash when it is active. Also the above points are not performed so nothign will change in the server.
+> Changing `SERVERNAME` creates a new profile. The previous world is not deleted; switch the
+> name back to load it again.
 
 ## Required ports
 
-The required ports are docummented in the [Official wiki](https://pzwiki.net/wiki/Dedicated_Server#Forwarding_Required_Ports)
+The full list is documented in the
+[official wiki](https://pzwiki.net/wiki/Dedicated_server#Forwarding_required_ports). The
+image exposes `16261-16262/udp` and `27015/tcp`.
 
-For now the ports are the following, but it can change.
+| Port | Protocol | Purpose | Configuration |
+|---|---|---|---|
+| `16261` | UDP | Main game port used by Steam and non-Steam clients. | `PORT` |
+| `16262` | UDP | Secondary UDP port for direct connections. | `UDPPORT` |
+| `8766`, `8767` | UDP | Additional Steam ports. | `STEAMPORT1`, `STEAMPORT2` |
+| `27015` | TCP | RCON. Only needed by external RCON clients; the manager image talks to it over `127.0.0.1`. | PZ default; published in `docker-compose.yml` |
 
-### Steam clients ports
+The official wiki lists the two UDP ports (`16261` and `16262`) as the required ones. Some
+hosting guides also open a few extra UDP ports above `16262` (one per player slot) for
+direct connections; adjust that range for a large server if your clients need it. The
+provided `docker-compose.yml` leaves the optional Steam ports `8766`/`8767` commented out:
+set `STEAMPORT1`/`STEAMPORT2` in `.env` and uncomment their mappings if your setup needs
+them.
 
-This ports are used by the Steam clients to connect with the server, so it must be opened in firewall and configured in NAT.
+If you change `PORT` or `UDPPORT`, update the published UDP ports to match. The
+`docker-compose.yml` reads both from `.env`.
 
-* 8766 UDP
-* 8767 UDP
-* 16261 UDP (configurable)
+> RCON is not encrypted. Publish `27015/tcp` only on a trusted network (or remove the
+> mapping when you use the manager image, which reaches RCON over `127.0.0.1`).
 
-### Non Steam clients ports
+The image healthcheck probes the main UDP port (`PORT`, default `16261`) every two minutes.
 
-This ports are used by the No Steam clients to connect with the server, so it must be opened in firewall and configured in NAT.
+## How startup works
 
-* 8766 UDP
-* 8767 UDP
-* 16261 UDP (configurable)
-* 16262 - 16272 TCP (range depends of the above port and the clients slots)
+On every start the entrypoint:
 
-### Notes
+1. Optionally updates the server (`FORCEUPDATE`) or the Steam client libraries
+   (`FORCESTEAMCLIENTSOUPDATE`).
+2. Copies the selected `SERVERPRESET` to `SandboxVars.lua` when the profile is new or
+   `SERVERPRESETREPLACE=true`.
+3. Builds the argument list from the environment variables and creates the server INI if
+   needed, writing the options that are set (`Password`, `RCONPassword`, `Public`,
+   `PublicName`, `UDPPort`, `Mods`, `WorkshopItems`).
+4. Detects maps shipped by Workshop mods, copies the missing ones to
+   `media/maps` and merges them into the INI `Map=` line without discarding manual edits.
+   It also adds their spawn regions when the spawn-regions file already exists.
+5. Warns when the requested `LANG` was not generated in the image.
+6. Fixes ownership of the data and Workshop folders.
+7. Starts the server as the `steam` user.
+8. On `SIGTERM`/`SIGINT` (for example `docker stop`), writes `quit` to the server console,
+   waits for the world to be saved and exits with the server status.
 
-* The 16261 port can be changed using the PORT environment variable. This will affect at the TCP ports range, changing it to the next port. For example, if PORT is set to 12234, the TCP range will be 12234 - 12244.
-* The TCP ports range is used by the clients, so every client slot will need a port. If your server plans to host 50 clients, then you will need to open 50 ports in firewall/nat... (16262 - 16312).
-* The Wiki says that Non Steam ports is supposed to be for non steam clients, but I am using the steam client and those ports are used too.
+The last point is why `docker-compose.yml` uses `stop_grace_period: 120s`: saving a large
+world can take longer than Docker's default 10-second grace period. Give the container
+that time, or it will be killed mid-save. With plain `docker run`, use
+`--stop-timeout 120`.
 
-## How to use the image
-
-To setup the server you can use the docker-compose program:
-
-* Copy the .env.template to .env and edit it with the settings you want. The only mandatory variable is ADMINPASSWORD and just the first time the server is executed (once is started at least once, it can be removed). The other variables are optional.
-* Run the `docker-compose up -d` command to start the server.
+The server downloads Workshop items on startup. New mods can require an additional restart
+to load. The entrypoint scans the Workshop content that is already on disk, so a map
+downloaded during a start is detected and added on the next one.
 
 ## Scripts folder
 
-In the scripts folders there are three scripts:
+| Script | Purpose |
+|---|---|
+| `entry.sh` | Container entrypoint: configuration, map detection, permissions, server launch and graceful shutdown. |
+| `search_folder.sh` | Searches installed Workshop mods for maps and copies the missing ones into `media/maps`. |
+| `get_updates.sh` | Detects new Project Zomboid versions from Steam's news feed, builds and publishes the stable and beta images, and publishes the matching manager image. It is meant to run in CI. |
 
-* entry.sh: The script used in the image to start the server
-* search_folder.sh: Script to search through mod folders for any maps
-* get_updates.sh: will perform a search of the latest version on the forum and the website to download and build the latest stable and unstable version. The local image will be created and it will try to upload the image to the Dockerhub website, but it will fail by the lack of permissions. For each published base image it also clones the manager repository and publishes the matching `-manager` image (see [Manager image](#manager-image)).
+The scheduled `Docker Image CI` workflow runs every six hours. Besides new game versions,
+it rebuilds the image when the Dockerfile or the scripts copied into it changed after the
+published image was built, so a merged fix reaches Docker Hub without a manual step. To
+publish immediately, run the `Docker Image CI` workflow manually with `force_build`
+enabled, or locally:
 
-Besides new Project Zomboid versions, the scheduled workflow also rebuilds the image whenever the Dockerfile or the scripts copied into it changed after the published image was built, so a merged fix reaches Docker Hub within six hours without any manual step. To publish right away instead of waiting, run the `Docker Image CI` workflow manually with the `force_build` option ticked, or run the script by hand with `FORCE_BUILD=true ./scripts/get_updates.sh`.
+```bash
+docker login
+FORCE_BUILD=true ./scripts/get_updates.sh
+```
 
-A version that is already published is never overwritten: rebuilding it publishes a new revision of that version (`42.20.4-release-2`, then `-3`, and so on) and moves `latest` and `latest-release` to it, so a pinned version tag always keeps pointing at the same image.
+## Soft reset
+
+> **Warning:** soft reset is currently unreliable and can crash the server. The tasks below
+> are not performed reliably, so the world may not change as expected.
+
+According to the original announcement, a soft reset should:
+
+- Remove items from the ground and from containers (including player-made containers), then
+  respawn loot.
+- Remove corpses and zombified players, and reset zombies.
+- Remove blood splatter and reset building alarms.
+- Reset the game clock, restoring water and electricity.
+- Keep player-made buildings and player inventories.
+
+It is implemented by switching on `-Dsoftreset`, which removes files such as
+`zombie_X_Y.bin`, `map_t.bin`, `map_meta.bin` and `reanimated.bin` from the server data
+folder.
+
+## Troubleshooting
+
+### The server does not start on the first run
+
+`ADMINPASSWORD` is mandatory until the server has created its data at least once. Set it,
+start the container, then remove it if you do not want it in the logs.
+
+### `ERROR! Failed to set beta 'unstable'`
+
+That branch no longer exists on Steam. Leave `STEAMAPPBRANCH` unset for the stable build, or
+set it to `pre-release` only while a beta is open.
+
+### RCON does not connect
+
+Check that `RCONPASSWORD` is set and that the RCON client points at the right port. For an
+external client, also publish `27015/tcp`; the manager image reaches RCON over `127.0.0.1`
+and does not need it published.
+
+### A locale warning appears at startup
+
+The requested `LANG` was not generated in the image. Rebuild with it added to
+`EXTRA_LOCALES`, for example:
+
+```bash
+docker build --build-arg EXTRA_LOCALES="es_ES.UTF-8 en_US.UTF-8" -t pz-server .
+```
+
+### Startup is very slow on Windows
+
+Running through WSL2 and Docker Desktop is significantly slower than a Linux host,
+especially with many mods. Use a Linux host or VM where possible.
+
+### Changes to environment variables are not applied
+
+Some variables only write their value when they are set, so unset variables keep whatever
+is already in the server INI. `MOD_IDS` and `WORKSHOP_IDS` are the exception: an empty value
+clears the corresponding entry. Set the variable explicitly and restart the container.
+
+## License
+
+GNU General Public License v3.0. See [LICENSE](LICENSE).
+
+Project Zomboid is a trademark of The Indie Stone. This project is not affiliated with or
+endorsed by The Indie Stone.

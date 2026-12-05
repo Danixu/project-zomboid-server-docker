@@ -40,6 +40,9 @@ jobs:
         shell: bash
         env:
           FORCE_BUILD: ${{ inputs.force_build }}
+          # Reads the latest manager release without burning the anonymous API rate
+          # limit shared by the runners.
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           # make file runnable, might not be necessary
           chmod +x "${GITHUB_WORKSPACE}/scripts/get_updates.sh"
