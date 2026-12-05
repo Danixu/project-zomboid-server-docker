@@ -66,6 +66,22 @@ if [ "${SOFTRESET}" == "1" ] || [ "${SOFTRESET,,}" == "true" ]; then
   ARGS+=("-Dsoftreset")
 fi
 
+# Project Zomboid reads the translation from the Java user.language property, which Java
+# derives from LANG. That only selects the right folder when the ISO language code matches
+# the folder name under media/lua/shared/Translate (ES, FR, DE...). Codes such as JP, KO,
+# CN, CH, UA, NO, PTBR, ES_MX, ES_CL and AR need to be set explicitly.
+if [ -n "${PZ_LANGUAGE}" ]; then
+  PZ_LANGUAGE="${PZ_LANGUAGE^^}"
+  if [[ ! "${PZ_LANGUAGE}" =~ ^[A-Z][A-Z_]*$ ]]; then
+    echo "*** ERROR: PZ_LANGUAGE='${PZ_LANGUAGE}' is not a valid language code ***"
+    exit 1
+  fi
+  if [ ! -d "${STEAMAPPDIR}/media/lua/shared/Translate/${PZ_LANGUAGE}" ]; then
+    echo "*** WARNING: PZ_LANGUAGE='${PZ_LANGUAGE}' has no translation folder, the server will fall back to English ***"
+  fi
+  ARGS+=("-Duser.language=${PZ_LANGUAGE}")
+fi
+
 # End of Java arguments
 ARGS+=("--")
 

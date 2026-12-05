@@ -27,10 +27,16 @@ RUN apt-get update \
   && rm -rf /var/lib/apt/lists/*
 
 # Generate locales to allow other languages in the PZ Server.
-# The base image already generates en_US.UTF-8. Any other locale you want to be able to
-# select through the LANG variable has to be generated here, so list them (space
-# separated) in this argument.
-ARG EXTRA_LOCALES="es_ES.UTF-8"
+# The base image already generates en_US.UTF-8. This list covers every language shipped
+# with Project Zomboid's media/lua/shared/Translate folder, except the STREW joke
+# translation (it has no system locale). Keep it in sync with the default of
+# EXTRA_LOCALES in docker-compose.yml.
+ARG EXTRA_LOCALES="es_AR.UTF-8 ca_ES.UTF-8 zh_TW.UTF-8 zh_CN.UTF-8 \
+cs_CZ.UTF-8 da_DK.UTF-8 de_DE.UTF-8 en_US.UTF-8 es_ES.UTF-8 \
+es_CL.UTF-8 es_MX.UTF-8 fi_FI.UTF-8 fr_FR.UTF-8 hu_HU.UTF-8 \
+id_ID.UTF-8 it_IT.UTF-8 ja_JP.UTF-8 ko_KR.UTF-8 nl_NL.UTF-8 \
+nb_NO.UTF-8 pl_PL.UTF-8 pt_PT.UTF-8 pt_BR.UTF-8 ro_RO.UTF-8 \
+ru_RU.UTF-8 th_TH.UTF-8 tr_TR.UTF-8 uk_UA.UTF-8"
 RUN for extra_locale in ${EXTRA_LOCALES}; do \
       sed -i "s/^# *\(${extra_locale}\)/\1/" /etc/locale.gen; \
     done \

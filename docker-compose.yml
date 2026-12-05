@@ -13,8 +13,10 @@ services:
         # Reads STEAMAPPBRANCH from your .env file to set the build version (ARG). An
         # unset variable means the stable (public) branch.
         - STEAMAPPBRANCH=${STEAMAPPBRANCH:-public}
-        # Extra locales to generate in the image, so they can be selected with LANG.
-        - EXTRA_LOCALES=${EXTRA_LOCALES:-es_ES.UTF-8}
+        # Extra locales to generate in the image, so LANG can select them. The default
+        # covers every language shipped with Project Zomboid. Keep it in sync with the
+        # EXTRA_LOCALES default in the Dockerfile.
+        - EXTRA_LOCALES=${EXTRA_LOCALES:-es_AR.UTF-8 ca_ES.UTF-8 zh_TW.UTF-8 zh_CN.UTF-8 cs_CZ.UTF-8 da_DK.UTF-8 de_DE.UTF-8 en_US.UTF-8 es_ES.UTF-8 es_CL.UTF-8 es_MX.UTF-8 fi_FI.UTF-8 fr_FR.UTF-8 hu_HU.UTF-8 id_ID.UTF-8 it_IT.UTF-8 ja_JP.UTF-8 ko_KR.UTF-8 nl_NL.UTF-8 nb_NO.UTF-8 pl_PL.UTF-8 pt_PT.UTF-8 pt_BR.UTF-8 ro_RO.UTF-8 ru_RU.UTF-8 th_TH.UTF-8 tr_TR.UTF-8 uk_UA.UTF-8}
     env_file:
       - .env
     ports:
